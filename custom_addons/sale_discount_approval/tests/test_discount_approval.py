@@ -1,4 +1,5 @@
-﻿from psycopg2 import errors as pg_errors
+
+from psycopg2 import errors as pg_errors
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -199,15 +200,15 @@ class TestDiscountApproval(TransactionCase):
 
     def test_invalid_state_transitions(self):
         order = self._order([20.0])
-        with self.assertRaises(UserError):  # nothing to approve yet
+        with self.assertRaises(UserError):
             order.with_user(self.approver).action_approve_discount()
         with self.assertRaises(UserError):
             order.with_user(self.approver).action_reject_discount()
         self._request(order)
-        with self.assertRaises(UserError):  # request twice
+        with self.assertRaises(UserError):
             self._request(order)
         self._approve(order)
-        with self.assertRaises(UserError):  # already approved
+        with self.assertRaises(UserError):
             self._request(order)
         with self.assertRaises(UserError):
             order.with_user(self.approver).action_approve_discount()
@@ -249,7 +250,6 @@ class TestDiscountApproval(TransactionCase):
         order = self._approved_order(20.0)
         order.order_line.sudo().discount = 25.0
         self.assertEqual(order.discount_approval_state, "required")
-        # stale approval data is cleared
         self.assertFalse(order.discount_approved_by)
         self.assertFalse(order.discount_approved_date)
         self.assertEqual(order.discount_approved_value, 0.0)
@@ -262,7 +262,7 @@ class TestDiscountApproval(TransactionCase):
         self.assertEqual(order.discount_approval_state, "approved")
         self.assertEqual(order.discount_approved_value, 20.0)
         self.assertEqual(order.discount_approved_by, self.approver)
-        order.order_line.sudo().discount = 20.0  # back to exactly the approved value
+        order.order_line.sudo().discount = 20.0
         self.assertEqual(order.discount_approval_state, "approved")
         order.with_user(self.salesman).action_confirm()
         self.assertEqual(order.state, "sale")
@@ -271,7 +271,7 @@ class TestDiscountApproval(TransactionCase):
         order = self._approved_order(20.0)
         order.order_line.sudo().discount = 5.0
         self.assertEqual(order.discount_approval_state, "not_required")
-        order.order_line.sudo().discount = 18.0  # below the old approved 20, but approval was dropped
+        order.order_line.sudo().discount = 18.0
         self.assertEqual(order.discount_approval_state, "required")
         self.assertFalse(order.discount_approved_by)
 
@@ -354,9 +354,8 @@ class TestDiscountApproval(TransactionCase):
     def test_two_companies_with_different_limits(self):
         order_a = self._order([20.0], user=self.salesman, company=self.company_a)
         order_b = self._order([20.0], user=self.salesman_b, company=self.company_b)
-        self.assertEqual(order_a.discount_approval_state, "required")   # limit 10
-        self.assertEqual(order_b.discount_approval_state, "not_required")  # limit 30
-        # the limit of the *order's* company is used, whatever company is active
+        self.assertEqual(order_a.discount_approval_state, "required")
+        self.assertEqual(order_b.discount_approval_state, "not_required")
         self.assertEqual(
             order_a.with_company(self.company_b).discount_approval_state, "required",
         )
@@ -378,27 +377,63 @@ class TestDiscountApproval(TransactionCase):
         order_a = self._approved_order(20.0)
         order_b = self._order([40.0], user=self.salesman_b, company=self.company_b)
         order_b.with_user(self.salesman_b).action_request_discount_approval()
+
         log_model = self.env["sale.discount.approval.log"]
-        visible_b = log_model.with_user(self.approver_b).search([])
-        self.assertEqual(visible_b.order_id, order_b)
-        visible_a = log_model.with_user(self.approver).with_company(self.company_a).search([])
-        self.assertEqual(visible_a.order_id, order_a)
-        # even a user allowed in both companies only sees the active one
+        logs_a = self._logs(order_a)
+        logs_b = self._logs(order_b)
+        test_log_ids = (logs_a | logs_b).ids
+
+        visible_b = log_model.with_user(self.approver_b).search([
+            ("id", "in", test_log_ids),
+        ])
+        self.assertEqual(set(visible_b.mapped("order_id").ids), {order_b.id})
+
+        visible_a = log_model.with_user(self.approver).with_company(self.company_a).search([
+            ("id", "in", test_log_ids),
+        ])
+        self.assertEqual(set(visible_a.mapped("order_id").ids), {order_a.id})
+
         both = log_model.with_user(self.approver).with_context(
             allowed_company_ids=(self.company_a | self.company_b).ids,
-        ).search([])
-        self.assertEqual(both.order_id, order_a | order_b)
+        ).search([
+            ("id", "in", test_log_ids),
+        ])
+        self.assertEqual(
+            set(both.mapped("order_id").ids),
+            {order_a.id, order_b.id},
+        )
+
         with self.assertRaises(AccessError):
-            self._logs(order_a).with_user(self.approver_b).read(["action"])
+            logs_a.with_user(self.approver_b).read(["action"])
+
         with self.assertRaises(AccessError):
             order_a.with_user(self.approver_b).action_approve_discount()
 
     def test_log_visibility_follows_order_visibility(self):
         order = self._approved_order(20.0)
+        logs = self._logs(order)
         log_model = self.env["sale.discount.approval.log"]
-        self.assertEqual(log_model.with_user(self.salesman).search([]).order_id, order)
-        self.assertFalse(log_model.with_user(self.salesman_2).search([]))
-        self.assertEqual(log_model.with_user(self.approver).search([]).order_id, order)
+
+        salesman_logs = log_model.with_user(self.salesman).search([
+            ("id", "in", logs.ids),
+        ])
+        self.assertEqual(
+            set(salesman_logs.mapped("order_id").ids),
+            {order.id},
+        )
+
+        other_salesman_logs = log_model.with_user(self.salesman_2).search([
+            ("id", "in", logs.ids),
+        ])
+        self.assertFalse(other_salesman_logs)
+
+        approver_logs = log_model.with_user(self.approver).search([
+            ("id", "in", logs.ids),
+        ])
+        self.assertEqual(
+            set(approver_logs.mapped("order_id").ids),
+            {order.id},
+        )
 
     # ------------------------------------------------------------------
     # constraints
@@ -468,15 +503,21 @@ class TestDiscountApproval(TransactionCase):
     def test_audit_log_cannot_be_forged_or_changed(self):
         order = self._order([20.0])
         log_model = self.env["sale.discount.approval.log"]
-        forged = {"order_id": order.id, "user_id": self.approver.id, "action": "approve", "max_discount": 20.0}
+        forged = {
+            "order_id": order.id,
+            "user_id": self.approver.id,
+            "action": "approve",
+            "max_discount": 20.0,
+        }
         for user in (self.salesman, self.approver):
             with self.assertRaises(AccessError):
                 log_model.with_user(user).create(forged)
-        with self.assertRaises(AccessError):  # through the one2many commands of the order
-            order.with_user(self.salesman).write({"discount_approval_log_ids": [Command.create(forged)]})
+        with self.assertRaises(AccessError):
+            order.with_user(self.salesman).write({
+                "discount_approval_log_ids": [Command.create(forged)],
+            })
         self._request(order)
         log = self._logs(order)
-        # ACL rows grant the approver write/unlink (as in the task) but the model refuses
         for user in (self.salesman, self.approver):
             with self.assertRaises(AccessError):
                 log.with_user(user).write({"action": "approve"})
@@ -485,7 +526,6 @@ class TestDiscountApproval(TransactionCase):
         self.assertEqual(log.action, "request")
 
     def test_salesman_form_edit_still_works_and_recomputes(self):
-        """What the web client does: edit a line discount and save as a salesperson."""
         order = self._approved_order(20.0)
         with Form(order.with_user(self.salesman)) as form:
             with form.order_line.edit(0) as line:
@@ -521,7 +561,9 @@ class TestDiscountApproval(TransactionCase):
         waiting = self._order([20.0])
         self._request(waiting)
         other = self._order([20.0])
-        found = self.env["sale.order"].search([("discount_approval_state", "=", "to_approve")])
+        found = self.env["sale.order"].search([
+            ("discount_approval_state", "=", "to_approve"),
+        ])
         self.assertIn(waiting, found)
         self.assertNotIn(other, found)
 
@@ -544,24 +586,25 @@ class TestDiscountApproval(TransactionCase):
         html = report._render_qweb_html("sale.action_report_saleorder", order.ids)[0].decode()
         self.assertIn("Discount approved by", html)
         self.assertIn(self.approver.name, html)
-        order.order_line.sudo().discount = 30.0  # approval lost again
+        order.order_line.sudo().discount = 30.0
         html = report._render_qweb_html("sale.action_report_saleorder", order.ids)[0].decode()
         self.assertNotIn("Discount approved by", html)
 
     def test_status_field_is_tracked(self):
         self.assertIn("discount_approval_state", self.env["sale.order"]._track_get_fields())
         order = self._approved_order(20.0)
-        # A test runs in ONE transaction: post the tracking of the set-up first,
-        # otherwise the "old value" would be the one from before the set-up.
         self.env.cr.precommit.run()
         with Form(order.with_user(self.salesman)) as form:
             with form.order_line.edit(0) as line:
                 line.discount = 35.0
-        self.env.cr.precommit.run()  # tracking messages are posted at pre-commit
+        self.env.cr.precommit.run()
         tracked = order.sudo().message_ids.tracking_value_ids.filtered(
             lambda value: value.field_id.name == "discount_approval_state"
         )
-        self.assertTrue(tracked, "the automatic fall-back to 'Approval Required' must be tracked")
+        self.assertTrue(
+            tracked,
+            "the automatic fall-back to 'Approval Required' must be tracked",
+        )
 
     def test_settings_view_contains_limit_field(self):
         arch = self.env["res.config.settings"].get_view(

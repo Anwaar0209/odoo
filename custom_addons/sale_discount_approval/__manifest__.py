@@ -1,4 +1,4 @@
-﻿{
+{
     "name": "Sales Discount Approval",
     "version": "19.0.1.0.0",
     "summary": "Block quotation confirmation until high line discounts are approved",

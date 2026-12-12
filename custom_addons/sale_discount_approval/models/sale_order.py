@@ -1,4 +1,4 @@
-﻿from odoo import api, fields, models
+from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.tools import float_compare
 
