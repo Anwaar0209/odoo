@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <template id="report_saleorder_document_discount_approval"
+              inherit_id="sale.report_saleorder_document">
+        <xpath expr="//div[@name='so_total_summary']" position="after">
+            <div t-if="doc.discount_approval_state == 'approved'"
+                 class="mt-3 mb-3"
+                 name="discount_approval_note">
+                <p>
+                    Discount approved by
+                    <strong t-out="doc.discount_approved_by.name"/>
+                    on
+                    <strong t-field="doc.discount_approved_date"/>
+                </p>
+            </div>
+        </xpath>
+    </template>
+
+</odoo>

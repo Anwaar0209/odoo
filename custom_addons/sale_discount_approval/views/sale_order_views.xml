@@ -1,0 +1,91 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_order_form_discount_approval" model="ir.ui.view">
+        <field name="name">sale.order.form.inherit.discount.approval</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+
+
+            <xpath expr="//header/button[@name='action_quotation_send']" position="before">
+                <button name="action_request_discount_approval"
+                        type="object"
+                        string="Request Discount Approval"
+                        class="btn-primary"
+                        invisible="discount_approval_state not in ('required', 'rejected') or state not in ('draft', 'sent')"/>
+                <button name="action_approve_discount"
+                        type="object"
+                        string="Approve Discount"
+                        class="btn-primary"
+                        groups="sale_discount_approval.group_discount_approver"
+                        invisible="discount_approval_state != 'to_approve' or state not in ('draft', 'sent')"/>
+                <button name="action_reject_discount"
+                        type="object"
+                        string="Reject Discount"
+                        groups="sale_discount_approval.group_discount_approver"
+                        invisible="discount_approval_state != 'to_approve' or state not in ('draft', 'sent')"/>
+            </xpath>
+
+            <!-- Warning banner at the top of the sheet -->
+            <xpath expr="//sheet/div[@name='button_box']" position="before">
+                <div class="alert alert-warning" role="alert" name="discount_approval_warning"
+                     invisible="discount_approval_state not in ('required', 'to_approve', 'rejected')">
+                    <strong>Discount approval:</strong>
+                    <span invisible="discount_approval_state != 'required'">
+                        a line discount is above the allowed limit. Request approval before confirming this quotation.
+                    </span>
+                    <span invisible="discount_approval_state != 'to_approve'">
+                        waiting for a Discount Approver to decide.
+                    </span>
+                    <span invisible="discount_approval_state != 'rejected'">
+                        the discount was rejected. Lower the discount or request approval again.
+                    </span>
+                </div>
+            </xpath>
+
+            <!-- Status and highest discount in the main group -->
+            <xpath expr="//group[@name='order_details']" position="inside">
+                <field name="discount_approval_state" readonly="1"/>
+                <field name="max_line_discount" readonly="1"/>
+            </xpath>
+
+            <!-- Approval tab: approval data + read-only log -->
+            <xpath expr="//notebook" position="inside">
+                <page string="Discount Approval" name="discount_approval">
+                    <group>
+                        <group>
+                            <field name="discount_approved_by"/>
+                            <field name="discount_approved_date"/>
+                            <field name="discount_approved_value"/>
+                        </group>
+                    </group>
+                    <field name="discount_approval_log_ids" readonly="1">
+                        <list>
+                            <field name="date"/>
+                            <field name="user_id"/>
+                            <field name="action"/>
+                            <field name="max_discount"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+
+        </field>
+    </record>
+
+    <!-- Search: "Awaiting Discount Approval" -->
+    <record id="view_sales_order_filter_discount_approval" model="ir.ui.view">
+        <field name="name">sale.order.search.inherit.discount.approval</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_sales_order_filter"/>
+        <field name="arch" type="xml">
+            <filter name="my_sale_orders_filter" position="after">
+                <filter name="awaiting_discount_approval"
+                        string="Awaiting Discount Approval"
+                        domain="[('discount_approval_state', '=', 'to_approve')]"/>
+            </filter>
+        </field>
+    </record>
+
+</odoo>

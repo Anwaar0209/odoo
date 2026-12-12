@@ -1,0 +1,3 @@
+﻿id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_sale_discount_approval_log_salesman,sale.discount.approval.log salesman,model_sale_discount_approval_log,sales_team.group_sale_salesman,1,0,1,0
+access_sale_discount_approval_log_approver,sale.discount.approval.log approver,model_sale_discount_approval_log,sale_discount_approval.group_discount_approver,1,1,1,1

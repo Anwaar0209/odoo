@@ -1,4 +1,4 @@
-# sphinx build directories
+﻿# sphinx build directories
 _build/
 
 # dotfiles
@@ -51,3 +51,8 @@ package.json
 /man/
 /share/
 /src/
+
+
+# Local Odoo development environment
+.venv/
+data/
